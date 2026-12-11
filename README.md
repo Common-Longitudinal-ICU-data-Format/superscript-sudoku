@@ -18,6 +18,8 @@ Upload CSV, TSV, XLSX, XLS or ODS, or paste rows. Recognised columns:
 | Email | used in the correspondence footnote |
 | Corresponding | yes / x / 1 |
 | Equal contribution | yes / x / 1 |
+| Funding | per-author funding statement |
+| COI | or Conflict of interest; per-author conflicts of interest statement |
 
 No header row? Column 1 is treated as the name and the rest as affiliations.
 
