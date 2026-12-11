@@ -48,6 +48,25 @@ node examples/reproduce.js
 The script runs the parsing and numbering code taken directly from `index.html` on the CSV rosters, so its output always reflects the current version of the tool.
 
 ## Citation
+
 If you use this tool, please cite:
 
-> Palathingal, D. T. M., & Gao, C. A. (2026). *Superscript Sudoku: an author list formatter* [Software]. https://github.com/Common-Longitudinal-ICU-data-Format/superscript-sudoku
+**Software:**
+
+>Palathingal, D. T. M., & Gao, C. A. (2026). *Superscript Sudoku: an author list formatter* [Software]. https://github.com/Common-Longitudinal-ICU-data-Format/superscript-sudoku
+
+**Paper:**
+
+If you cite the accompanying paper, use the following BibTeX entry:
+
+```bibtex
+@misc{palathingal2026superscriptsudokubrowserbasedtool,
+  title        = {Superscript Sudoku: a browser-based tool for building numbered author and affiliation lists for multisite collaborative research},
+  author       = {Palathingal, Dema T. M. and Parker, William and Gao, Catherine A.},
+  year         = {2026},
+  eprint       = {2612.15832},
+  archivePrefix = {arXiv},
+  primaryClass = {cs.DL},
+  url          = {https://arxiv.org/abs/2612.15832}
+}
+```
