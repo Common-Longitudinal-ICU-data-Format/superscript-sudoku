@@ -47,6 +47,12 @@ button.primary{background:var(--accent);border-color:var(--accent);color:var(--a
 label.f{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
 select{font:14px var(--sans);padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
 label.c{display:flex;gap:8px;align-items:center;font-size:14px}
+.rev-ta{min-height:100px}
+.f input[type=text]{font:14px var(--sans);padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--ink)}
+.rev-table-wrap{overflow-x:auto;margin-top:12px}
+.rev-table{border-collapse:collapse;font-size:13px;width:100%}
+.rev-table th,.rev-table td{border:1px solid var(--line);padding:4px 8px;text-align:left;white-space:nowrap}
+button:disabled{opacity:.45;cursor:default}
 .out{position:sticky;top:16px}
 .tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin-bottom:0;overflow-x:auto}
 .tabs button{border:none;border-bottom:2px solid transparent;border-radius:0;background:none;padding:8px 12px;color:var(--muted);white-space:nowrap}
@@ -109,6 +115,33 @@ footer{display:flex;justify-content:space-between;align-items:flex-end;gap:8px 2
         <button id="clear">Clear</button>
       </div>
       <p class="hint">Recognised columns: <code>Name</code> (or <code>First name</code> + <code>Last name</code>), any number of <code>Affiliation</code> columns, <code>Email</code>, <code>Corresponding</code> and <code>Equal contribution</code> (mark with yes / x / 1), plus <code>Funding</code> and <code>COI</code> (or <code>Conflict of interest</code>) for per-author statements. Without a header row, column 1 is the name and the rest are affiliations.</p>
+    </section>
+
+    <section id="reverse-section">
+      <h2>Reverse: list &rarr; spreadsheet</h2>
+      <p class="hint">Already have a formatted author list? Paste the names (with affiliation numbers) and the affiliation key below to rebuild a spreadsheet, which you can load into the editor above or download.</p>
+      <label class="f">Author list (names with affiliation numbers)
+        <textarea id="rev-names" class="rev-ta" spellcheck="false" placeholder="Maria L. Hernández1, Kenji Watanabe1,2, Aisha Bello2, Priya Raghavan1,3*"></textarea>
+      </label>
+      <label class="f">Affiliation key (one per line)
+        <textarea id="rev-affs" class="rev-ta" spellcheck="false" placeholder="1. Department of Biology, University of Oslo, Oslo, Norway
+2. Centre for Ecological Synthesis, Bergen, Norway
+3. School of Mathematics, Trinity College Dublin, Dublin, Ireland"></textarea>
+      </label>
+      <div class="opts">
+        <label class="f">Corresponding mark
+          <input type="text" id="rev-corr-mark" maxlength="2" value="*">
+        </label>
+        <label class="f">Equal contribution mark
+          <input type="text" id="rev-equal-mark" maxlength="2" value="†">
+        </label>
+      </div>
+      <div class="row">
+        <button class="primary" id="rev-convert">Convert to spreadsheet</button>
+        <button id="rev-load" disabled>Load into editor above</button>
+        <button id="rev-download" disabled>Download .csv</button>
+      </div>
+      <div id="rev-output"></div>
     </section>
 
     <section id="order-section" hidden>
@@ -584,6 +617,128 @@ $('#order-save').onclick = () => {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
   a.download = 'authors-reordered.csv'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+/* ---------- reverse: formatted list -> spreadsheet ---------- */
+const MARK_CHARS = '*†‡✉#';
+const invSUP = {}; for (const [k, v] of Object.entries(SUP)) invSUP[v] = k;
+const supCharClass = Object.values(SUP).join('').replace(/[\]\\^-]/g, '\\$&');
+const revSplitRe = new RegExp(`,\\s+(?=[^0-9${supCharClass}\\s])|\\s+and\\s+|\\s+&\\s+`, 'g');
+const revTokenRe = new RegExp(`^(.*?)[\\s,]*([0-9${supCharClass}][0-9${supCharClass},\\-–—\\s]*)?\\s*([${MARK_CHARS}]*)$`);
+
+function unlabelAlpha(s) {
+  s = s.toLowerCase();
+  if (!/^[a-z]+$/.test(s)) return null;
+  let n = 0;
+  for (const ch of s) n = n * 26 + (ch.charCodeAt(0) - 96);
+  return n;
+}
+function parseKeyLabel(s) {
+  const norm = [...s].map(ch => invSUP[ch] || ch).join('');
+  if (/^\d+$/.test(norm)) return parseInt(norm, 10);
+  return unlabelAlpha(norm);
+}
+// digits stop a greedy match on their own, so "1Department..." needs no separator;
+// letters/superscript labels stay ambiguous with the text that follows, so they still need one
+const affKeyDigitRe = /^\s*(\d+)[.\):\-]?\s*(.+?)\s*$/;
+const affKeyOtherRe = new RegExp(`^\\s*([A-Za-z${supCharClass}]+)(?:[.\\):\\-]|\\s)\\s*(.+?)\\s*$`);
+function parseAffKey(text) {
+  const map = new Map();
+  text.split('\n').forEach(line => {
+    const m = line.match(affKeyDigitRe) || line.match(affKeyOtherRe);
+    if (!m) return;
+    const n = parseKeyLabel(m[1]);
+    if (n == null || !m[2]) return;
+    map.set(n, m[2]);
+  });
+  return map;
+}
+function decodeCluster(raw) {
+  if (!raw) return [];
+  const norm = [...raw].map(ch => invSUP[ch] || ch).join('');
+  const parts = norm.split(/[,\s]+/).filter(Boolean);
+  const nums = [];
+  for (const p of parts) {
+    const range = p.match(/^(\d+)[-–—](\d+)$/);
+    if (range) { for (let i = +range[1]; i <= +range[2]; i++) nums.push(i); }
+    else if (/^\d+$/.test(p)) nums.push(parseInt(p, 10));
+    else if (/^[A-Za-z]+$/.test(p)) { const n = unlabelAlpha(p); if (n != null) nums.push(n); }
+  }
+  return [...new Set(nums)];
+}
+function parseReverse() {
+  const namesText = $('#rev-names').value.trim();
+  const affText = $('#rev-affs').value;
+  const corrMark = $('#rev-corr-mark').value.trim();
+  const equalMark = $('#rev-equal-mark').value.trim();
+  const warnings = [];
+  if (!namesText) return { authors: [], warnings: [] };
+  const keyMap = parseAffKey(affText);
+  if (!keyMap.size) warnings.push('No affiliation key recognised — add lines like “1. Department of Biology, University X”.');
+
+  const tokens = namesText.split(revSplitRe).map(s => s.trim()).filter(Boolean);
+  const authors = [];
+  for (const tok of tokens) {
+    const m = tok.match(revTokenRe);
+    if (!m) { if (tok) authors.push({ name: tok, nums: [], corr: false, equal: false }); continue; }
+    let [, name, cluster, marks] = m;
+    name = name.trim().replace(/[,\s]+$/, '');
+    if (!name) continue;
+    const nums = decodeCluster(cluster).sort((a, b) => a - b);
+    const corr = !!corrMark && marks.includes(corrMark);
+    const equal = !!equalMark && marks.includes(equalMark);
+    authors.push({ name, nums, corr, equal });
+  }
+  if (!authors.length) { warnings.push('No authors recognised in that list.'); return { authors, warnings }; }
+  let maxAffs = 0;
+  const missing = new Set();
+  authors.forEach(a => {
+    a.affs = a.nums.map(n => keyMap.get(n) || '');
+    a.nums.forEach(n => { if (!keyMap.has(n)) missing.add(n); });
+    if (!a.nums.length) warnings.push(`${a.name} has no affiliation markers.`);
+    maxAffs = Math.max(maxAffs, a.affs.length);
+  });
+  if (missing.size) warnings.push(`Affiliation number${missing.size === 1 ? '' : 's'} ${[...missing].sort((a, b) => a - b).join(', ')} not found in the key.`);
+  return { authors, maxAffs, warnings };
+}
+function reverseToRows(result) {
+  const header = ['Name', ...Array.from({ length: result.maxAffs }, (_, i) => `Affiliation ${i + 1}`), 'Corresponding', 'Equal contribution'];
+  const rows = result.authors.map(a => [a.name, ...Array.from({ length: result.maxAffs }, (_, i) => a.affs[i] || ''), a.corr ? 'x' : '', a.equal ? 'x' : '']);
+  return [header, ...rows];
+}
+function renderReverse() {
+  const result = parseReverse();
+  const box = $('#rev-output');
+  const ok = result.authors.length && result.authors.some(a => a.nums.length);
+  if (!result.authors.length) {
+    box.innerHTML = result.warnings.length ? `<div class="warn">${result.warnings.map(esc).join('<br>')}</div>` : '';
+    $('#rev-load').disabled = true; $('#rev-download').disabled = true;
+    return null;
+  }
+  const rows = reverseToRows(result);
+  const table = `<div class="rev-table-wrap"><table class="rev-table"><thead><tr>${rows[0].map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.slice(1).map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+  const warn = result.warnings.length ? `<div class="warn">Worth a look:<ul>${result.warnings.map(w => `<li>${esc(w)}</li>`).join('')}</ul></div>` : '';
+  box.innerHTML = table + warn;
+  $('#rev-load').disabled = !ok; $('#rev-download').disabled = !ok;
+  return rows;
+}
+$('#rev-convert').onclick = renderReverse;
+$('#rev-load').onclick = () => {
+  const rows = renderReverse();
+  if (!rows) return;
+  order = [];
+  input.value = Papa.unparse(rows);
+  render();
+  input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+$('#rev-download').onclick = () => {
+  const rows = renderReverse();
+  if (!rows) return;
+  const csv = Papa.unparse(rows);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
+  a.download = 'authors-from-list.csv'; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 };
 
